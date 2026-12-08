@@ -30,7 +30,6 @@ torrent_t *decode_file(FILE *f) {
   return torrent;
 }
 
-/* Formats a byte count as "754.0 MiB" into buf. */
 static void format_size(uint64_t bytes, char *buf, size_t buf_size) {
   const char *units[] = {"B", "KiB", "MiB", "GiB", "TiB"};
   double value = (double)bytes;
@@ -86,19 +85,25 @@ int main(int argc, char **argv) {
   const char *path = argv[1];
   fptr = fopen(path, "r");
 
-  if (fptr == NULL)
+  if (fptr == NULL) {
+    fclose(fptr);
     fprintf(stderr, "%s could not be oppened\n", path);
+    return EXIT_FAILURE;
+  }
 
   fprintf(stdout, "decoding file %s\n", path);
 
   torrent_t *torrent = decode_file(fptr);
+
   if (torrent == NULL) {
+    fclose(fptr);
     fprintf(stderr, "could not start torrent\n");
     exit(EXIT_FAILURE);
   }
 
   show_file_info(torrent);
 
+  torrent_free(torrent);
   fclose(fptr);
   return EXIT_SUCCESS;
 }

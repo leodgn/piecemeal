@@ -21,4 +21,6 @@ typedef struct torrent {
 
 torrent_t *fill_torrent(bencode_entry_t *b_file);
 
+void torrent_free(torrent_t *t);
+
 #endif // !DEBUG

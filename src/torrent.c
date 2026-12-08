@@ -1,5 +1,9 @@
 #include "torrent.h"
 #include "xmalloc.h"
+#include <openssl/sha.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 torrent_t *fill_torrent(bencode_entry_t *b_file) {
@@ -34,7 +38,14 @@ torrent_t *fill_torrent(bencode_entry_t *b_file) {
 
   // pieces_count
   size_t pieces_size = pieces->as.string.size;
-  t->piece_count = pieces_size / SHA_DIGEST_LENGTH;
+  size_t piece_count = pieces_size / SHA_DIGEST_LENGTH;
+  uint64_t expected = (t->length + t->piece_length - 1) / t->piece_length;
+  if (piece_count != expected) {
+    fprintf(stderr, "invalid torrent: %zu hashes for %llu pieces\n",
+            piece_count, (unsigned long long)expected);
+    exit(EXIT_FAILURE);
+  }
+  t->piece_count = piece_count;
 
   // piece_hashes
   unsigned char *piece_hashes = xmalloc(pieces_size + 1);
@@ -46,4 +57,11 @@ torrent_t *fill_torrent(bencode_entry_t *b_file) {
   SHA1(info->raw, info->raw_len, t->info_hash);
 
   return t;
+}
+
+void torrent_free(torrent_t *t) {
+  free(t->announce);
+  free(t->name);
+  free(t->piece_hashes);
+  free(t);
 }
