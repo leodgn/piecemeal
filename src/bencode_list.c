@@ -17,3 +17,13 @@ void bencode_list_push_back(bencode_entry_t *entry, entry_node_t *head) {
 
   e->entry = entry;
 }
+
+bencode_entry_t *bencode_list_get(int index, entry_node_t *head) {
+  entry_node_t *e = head->next;
+  bencode_entry_t *b;
+  for (int i = 0; i < index; i++) {
+    e = e->next;
+  }
+  b = e->entry;
+  return b;
+}

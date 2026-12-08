@@ -1,79 +1,76 @@
 #include "bencode.h"
-#include "bencode_list.h"
+#include "torrent.h"
 #include "xmalloc.h"
+
+#include <openssl/sha.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-struct bencode_entry bencode_file;
-
-struct bencode_entry *decode_one_entry(unsigned char **f) {
-  struct bencode_entry *e = xmalloc(sizeof *e);
-
-  switch (**f) {
-  case 'd':
-    break;
-  case 'l': {
-    entry_node_t *head = xmalloc(sizeof *head);
-    bencode_list_init(head);
-    *f += 1;
-    while (**f != 'e') {
-      struct bencode_entry *entry = decode_one_entry(f);
-      bencode_list_push_back(entry, head);
-    }
-
-    e->type = B_LIST;
-    e->as.list.head = head;
-    *f += 1;
-
-    return e;
-    break;
-  }
-  case 'i': {
-    char *e_pos;
-    long value = strtol((const char *)*f + 1, &e_pos, 10);
-
-    e->type = B_INT;
-    e->as.integer.value = value;
-    *f = (unsigned char *)e_pos + 1;
-
-    return e;
-    break;
-  }
-  default: {
-    char *colon;
-    long size = strtol((const char *)*f, &colon, 10);
-
-    e->type = B_STR;
-    e->as.string.str = colon + 1;
-    e->as.string.size = (size_t)size;
-    *f = (unsigned char *)colon + size + 1;
-
-    return e;
-    break;
-  }
-  }
-  return NULL;
-}
-
-int decode_file(FILE *f) {
+torrent_t *decode_file(FILE *f) {
   fseek(f, 0, SEEK_END);
   size_t f_size = ftell(f);
   rewind(f);
   unsigned char *buff = xmalloc(f_size);
 
   if (fread(buff, 1, f_size, f) != f_size)
-    return EXIT_FAILURE;
+    return NULL;
 
   unsigned char *tmp = buff;
-  decode_one_entry(&tmp);
+  bencode_entry_t *bencode_file = decode_one_entry(&tmp);
+  torrent_t *torrent = fill_torrent(bencode_file);
 
+  free_bencode_tree(bencode_file);
   free(buff);
-  return EXIT_SUCCESS;
+
+  return torrent;
 }
 
-void show_file_info() {}
+/* Formats a byte count as "754.0 MiB" into buf. */
+static void format_size(uint64_t bytes, char *buf, size_t buf_size) {
+  const char *units[] = {"B", "KiB", "MiB", "GiB", "TiB"};
+  double value = (double)bytes;
+  size_t u = 0;
+
+  while (value >= 1024.0 && u < sizeof units / sizeof units[0] - 1) {
+    value /= 1024.0;
+    u++;
+  }
+  if (u == 0)
+    snprintf(buf, buf_size, "%llu B", (unsigned long long)bytes);
+  else
+    snprintf(buf, buf_size, "%.1f %s", value, units[u]);
+}
+
+void show_file_info(torrent_t *t) {
+  const char *rule =
+      "────────────────────────────────────────────────────────────";
+  char size[32], piece[32], last[32];
+
+  uint64_t last_piece = t->length - (uint64_t)t->piece_length * (t->piece_count - 1);
+
+  format_size(t->length, size, sizeof size);
+  format_size(t->piece_length, piece, sizeof piece);
+  format_size(last_piece, last, sizeof last);
+
+  printf("piecemeal — torrent info\n");
+  printf("%s\n", rule);
+  printf("  %-12s  %s\n", "Name", t->name);
+  printf("  %-12s  %s  (%llu bytes)\n", "Size", size,
+         (unsigned long long)t->length);
+  printf("  %-12s  %zu × %s  (last piece: %s)\n", "Pieces", t->piece_count,
+         piece, last);
+
+  printf("  %-12s  ", "Info hash");
+  for (size_t i = 0; i < SHA_DIGEST_LENGTH; i++)
+    printf("%02x", t->info_hash[i]);
+  printf("\n");
+
+  printf("  %-12s  %s\n", "Tracker", t->announce);
+  printf("%s\n", rule);
+}
 
 int main(int argc, char **argv) {
   FILE *fptr;
@@ -84,16 +81,20 @@ int main(int argc, char **argv) {
   }
 
   const char *path = argv[1];
-
   fptr = fopen(path, "r");
 
   if (fptr == NULL)
-    printf("%s could not be oppened", path);
+    fprintf(stderr, "%s could not be oppened\n", path);
 
-  if (decode_file(fptr) == EXIT_FAILURE)
-    printf("the torrent could not be start");
+  fprintf(stdout, "decoding file %s\n", path);
 
-  show_file_info();
+  torrent_t *torrent = decode_file(fptr);
+  if (torrent == NULL) {
+    fprintf(stderr, "could not start torrent\n");
+    exit(EXIT_FAILURE);
+  }
+
+  show_file_info(torrent);
 
   fclose(fptr);
   return EXIT_SUCCESS;
