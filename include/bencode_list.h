@@ -15,4 +15,6 @@ void bencode_list_push_back(struct bencode_entry *entry, entry_node_t *head);
 
 struct bencode_entry *bencode_list_get(int index, entry_node_t *head);
 
+void bencode_list_free(entry_node_t *head);
+
 #endif // !LIST_H

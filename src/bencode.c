@@ -134,4 +134,18 @@ bencode_entry_t *dict_get(bencode_entry_t *dict, const char *key) {
   return bencode_list_get(index, dict->as.dict.head_values);
 }
 
-void free_bencode_tree(bencode_entry_t *tree) { return; }
+void free_bencode_tree(bencode_entry_t *tree) {
+  switch (tree->type) {
+  case B_LIST:
+    bencode_list_free(tree->as.list.head);
+    break;
+  case B_DICT:
+    bencode_list_free(tree->as.dict.head_names);
+    bencode_list_free(tree->as.dict.head_values);
+    break;
+  case B_INT:
+  case B_STR:
+    break;
+  }
+  free(tree);
+}

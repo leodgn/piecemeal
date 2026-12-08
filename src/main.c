@@ -15,8 +15,10 @@ torrent_t *decode_file(FILE *f) {
   rewind(f);
   unsigned char *buff = xmalloc(f_size);
 
-  if (fread(buff, 1, f_size, f) != f_size)
+  if (fread(buff, 1, f_size, f) != f_size) {
+    free(buff);
     return NULL;
+  }
 
   unsigned char *tmp = buff;
   bencode_entry_t *bencode_file = decode_one_entry(&tmp);
@@ -49,7 +51,8 @@ void show_file_info(torrent_t *t) {
       "────────────────────────────────────────────────────────────";
   char size[32], piece[32], last[32];
 
-  uint64_t last_piece = t->length - (uint64_t)t->piece_length * (t->piece_count - 1);
+  uint64_t last_piece =
+      t->length - (uint64_t)t->piece_length * (t->piece_count - 1);
 
   format_size(t->length, size, sizeof size);
   format_size(t->piece_length, piece, sizeof piece);
