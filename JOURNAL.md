@@ -1,6 +1,6 @@
 # Journal of decisions
 
-## Step 0 : `.torrent` parsing
+## Step 1 : `.torrent` parsing
 
 The goal of this step is to parse correctly a `.torrent` file. The specs can be
 found [on this page](https://www.bittorrent.org/beps/bep_0003.html).
@@ -45,3 +45,15 @@ sentinel ⇄ node 1 ⇄ node 2 ⇄ node 3 ⇄ node 4 ⇄ sentinel     (circular,
 Allocations: 1 root + 1 sentinel + 4 nodes + 4 entries = 10 mallocs (+ the file buffer).
 Strings point into the buffer → the buffer must outlive the tree.
 ```
+
+## Step 2 : announce and list peers
+
+The goal of this step send a GET request to the tracker following the BEP3 protocol and
+to parse his answer to list peers.
+
+Decisions:
+
+- Used compact mode instead of bencoded list (to learn).
+- Reuse the bencode interface made on the previous step.
+- Define a url parser (AI made (uninteresting)).
+- Define a peer struct that will be usefull for the 68 bit handshake.
