@@ -1,28 +1,29 @@
 #include "tracker.h"
 #include "bencode.h"
+#include "tcp_utils.h"
 #include "torrent.h"
 #include "url.h"
+#include "wire.h"
 #include "xmalloc.h"
+
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
-#define LISTEN_PORT "6881"             /* our port, sent to the tracker */
-#define PEER_ID "-PM0001-000000000001" /* 20 bytes identifying this client */
-#define PCT_ENCODED_BYTE_LEN 3         /* one unsafe byte becomes "%XX" */
+#define LISTEN_PORT "6881"     /* our port, sent to the tracker */
+#define PCT_ENCODED_BYTE_LEN 3 /* one unsafe byte becomes "%XX" */
 #define ENCODED_HASH_SIZE (SHA_DIGEST_LENGTH * PCT_ENCODED_BYTE_LEN + 1)
-#define REQUEST_BUF_SIZE 2048
-#define RESPONSE_BUF_SIZE 2048
-#define HTTP_HEADER_END "\r\n\r\n"
-#define HTTP_HEADER_END_LEN (sizeof HTTP_HEADER_END - 1)
 
 void format_hash(const unsigned char *in, size_t n, char *out) {
   size_t pos = 0;
@@ -42,37 +43,6 @@ void format_hash(const unsigned char *in, size_t n, char *out) {
   out[pos] = '\0';
 }
 
-int tcp_connect(const char *host, const char *port) {
-  struct addrinfo hints, *res;
-  int status;
-  int s;
-
-  memset(&hints, 0, sizeof hints);
-  hints.ai_family = AF_INET;
-  hints.ai_socktype = SOCK_STREAM;
-
-  if ((status = getaddrinfo(host, port, &hints, &res)) != 0) {
-    fprintf(stderr, "getaddrinfo: %s\n", gai_strerror(status));
-    return -1;
-  }
-
-  if ((s = socket(res->ai_family, res->ai_socktype, res->ai_protocol)) == -1) {
-    perror("socket");
-    freeaddrinfo(res);
-    return -1;
-  }
-
-  if (connect(s, res->ai_addr, res->ai_addrlen) == -1) {
-    perror("connect");
-    close(s);
-    freeaddrinfo(res);
-    return -1;
-  }
-
-  freeaddrinfo(res);
-  return s;
-}
-
 void build_announce_request(const torrent_t *tor, const url_t *u,
                             const char *peer_id, char *req, size_t req_size) {
   char sep = (strchr(u->path, '?') != NULL) ? '&' : '?';
@@ -87,48 +57,6 @@ void build_announce_request(const torrent_t *tor, const url_t *u,
            "compact=1 HTTP/1.0\r\nHost:%s:%s\r\n\r\n",
            u->path, sep, encoded, peer_id, LISTEN_PORT,
            (unsigned long long)tor->length, u->host, u->port);
-}
-
-int send_all(int s, const char *data, size_t len) {
-  size_t sent = 0;
-  while (sent < len) {
-    ssize_t n = send(s, data + sent, len - sent, 0);
-    if (n < 0) {
-      perror("send");
-      return -1;
-    }
-    sent += n;
-  }
-  return 0;
-}
-
-ssize_t recv_all(int s, unsigned char *buf, size_t cap) {
-  size_t received = 0;
-  while (1) {
-    if (received == cap) {
-      fprintf(stderr, "recv: response larger than %zu bytes\n", cap);
-      return -1;
-    }
-    ssize_t n = recv(s, buf + received, cap - received, 0);
-    if (n < 0) {
-      perror("recv");
-      return -1;
-    }
-    if (n == 0)
-      break;
-    received += n;
-  }
-  return (ssize_t)received;
-}
-
-unsigned char *find_body(unsigned char *buf, size_t len, size_t *body_len) {
-  for (size_t i = 0; i + HTTP_HEADER_END_LEN <= len; i++) {
-    if (memcmp(buf + i, HTTP_HEADER_END, HTTP_HEADER_END_LEN) == 0) {
-      *body_len = len - (i + HTTP_HEADER_END_LEN);
-      return buf + i + HTTP_HEADER_END_LEN;
-    }
-  }
-  return NULL;
 }
 
 peer_t *fill_peers(bencode_entry_t *p, size_t *count) {
@@ -162,7 +90,7 @@ peer_t *fill_peers(bencode_entry_t *p, size_t *count) {
 }
 
 #define PEERS_PER_ROW 2
-#define PEER_TEXT_SIZE (INET_ADDRSTRLEN + sizeof ":65535") /* "ip:port" + '\0' */
+#define PEER_TEXT_SIZE (INET_ADDRSTRLEN + sizeof ":65535")
 
 void tracker_show_peers(peer_t *peers, size_t n) {
   const char *rule =
@@ -199,7 +127,7 @@ int tracker_announce(const torrent_t *t, peer_t **peers, size_t *count) {
     return 1;
   }
 
-  int s = tcp_connect(u.host, u.port);
+  int s = tcp_connect(u.host, u.port, 5);
   if (s == -1)
     return 2;
 
